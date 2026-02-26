@@ -210,7 +210,9 @@ export function createFollowupRunner(params: {
         fallbackModel = fallbackResult.model;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        defaultRuntime.error?.(`Followup agent failed before reply: ${message}`);
+        defaultRuntime.error?.(
+          `Followup agent failed before reply (provider=${fallbackProvider} model=${fallbackModel}): ${message}`,
+        );
         return;
       }
 
