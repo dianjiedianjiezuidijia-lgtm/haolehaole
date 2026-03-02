@@ -59,6 +59,10 @@ import {
 } from "../skills.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
 import {
+  resolveCompactionModelOverride,
+  resolveCompactionThinkLevel,
+} from "./compaction-overrides.js";
+import {
   compactWithSafetyTimeout,
   EMBEDDED_COMPACTION_TIMEOUT_MS,
 } from "./compaction-safety-timeout.js";
@@ -256,8 +260,36 @@ export async function compactEmbeddedPiSessionDirect(
   const resolvedWorkspace = resolveUserPath(params.workspaceDir);
   const prevCwd = process.cwd();
 
-  const provider = (params.provider ?? DEFAULT_PROVIDER).trim() || DEFAULT_PROVIDER;
-  const modelId = (params.model ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+  const defaultProvider = (params.provider ?? DEFAULT_PROVIDER).trim() || DEFAULT_PROVIDER;
+  const defaultModelId = (params.model ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+
+  const resolvedModelOverride = resolveCompactionModelOverride({
+    provider: defaultProvider,
+    modelId: defaultModelId,
+    authProfileId: params.authProfileId,
+    cfg: params.config,
+  });
+
+  let provider = resolvedModelOverride.provider;
+  let modelId = resolvedModelOverride.modelId;
+  const authProfileId = resolvedModelOverride.authProfileId;
+
+  if (resolvedModelOverride.overrideApplied) {
+    log.debug(
+      `[compaction] using model override ${provider}/${modelId} (was ${resolvedModelOverride.originalProvider}/${resolvedModelOverride.originalModelId})`,
+    );
+  } else if (resolvedModelOverride.overrideInvalid) {
+    log.warn(
+      `[compaction] invalid agents.defaults.compaction.model=${JSON.stringify(resolvedModelOverride.overrideRaw)} (expected provider/model)`,
+    );
+  }
+
+  const resolvedThinkLevel = resolveCompactionThinkLevel({
+    thinkLevel: params.thinkLevel,
+    cfg: params.config,
+    modelOverrideApplied: resolvedModelOverride.overrideApplied,
+  });
+
   const fail = (reason: string): EmbeddedPiCompactResult => {
     log.warn(
       `[compaction-diag] end runId=${runId} sessionKey=${params.sessionKey ?? params.sessionId} ` +
@@ -287,7 +319,7 @@ export async function compactEmbeddedPiSessionDirect(
     const apiKeyInfo = await getApiKeyForModel({
       model,
       cfg: params.config,
-      profileId: params.authProfileId,
+      profileId: authProfileId,
       agentDir,
     });
 
@@ -575,7 +607,7 @@ export async function compactEmbeddedPiSessionDirect(
         authStorage,
         modelRegistry,
         model,
-        thinkingLevel: mapThinkingLevel(params.thinkLevel),
+        thinkingLevel: mapThinkingLevel(resolvedThinkLevel),
         tools: builtInTools,
         customTools,
         sessionManager,

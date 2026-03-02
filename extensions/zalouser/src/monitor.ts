@@ -138,7 +138,7 @@ async function processMessage(
   const isGroup = message.isGroup;
   const senderId = message.senderId?.trim();
   if (!senderId) {
-    logVerbose(core, runtime, `zalouser: drop message ${chatId} (missing senderId)`);
+    logVerbose(core, runtime, `zalouser: drop message ${message.threadId} (missing senderId)`);
     return;
   }
   const senderName = message.senderName ?? "";
