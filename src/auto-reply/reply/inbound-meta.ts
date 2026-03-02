@@ -62,6 +62,7 @@ export function buildInboundMetaSystemPrompt(ctx: TemplateContext): string {
     chat_id: safeTrim(ctx.OriginatingTo),
     account_id: safeTrim(ctx.AccountId),
     channel: channelValue,
+    account_id: safeTrim(ctx.AccountId),
     provider: safeTrim(ctx.Provider),
     surface: safeTrim(ctx.Surface),
     chat_type: chatType ?? (isDirect ? "direct" : undefined),
