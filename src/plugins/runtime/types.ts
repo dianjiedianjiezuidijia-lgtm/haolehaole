@@ -27,6 +27,7 @@ type SaveMediaBuffer = typeof import("../../media/store.js").saveMediaBuffer;
 type TextToSpeechTelephony = typeof import("../../tts/tts.js").textToSpeechTelephony;
 type TranscribeAudioFile =
   typeof import("../../media-understanding/transcribe-audio.js").transcribeAudioFile;
+type TextToSpeechTelephonyStream = typeof import("../../tts/tts.js").textToSpeechTelephonyStream;
 type BuildMentionRegexes = typeof import("../../auto-reply/reply/mentions.js").buildMentionRegexes;
 type MatchesMentionPatterns =
   typeof import("../../auto-reply/reply/mentions.js").matchesMentionPatterns;
@@ -208,6 +209,7 @@ export type PluginRuntime = {
   };
   tts: {
     textToSpeechTelephony: TextToSpeechTelephony;
+    textToSpeechTelephonyStream?: TextToSpeechTelephonyStream;
   };
   stt: {
     transcribeAudioFile: TranscribeAudioFile;
