@@ -92,6 +92,11 @@ vi.mock("../../agents/context.js", () => ({
   resolveContextTokensForModel: vi.fn().mockReturnValue(undefined),
 }));
 
+vi.mock("../../auto-reply/reply/model-selection.js", () => ({
+  resolveContextTokens: vi.fn().mockReturnValue(128000),
+  resolveContextTokensWithDefault: vi.fn().mockReturnValue(128000),
+}));
+
 vi.mock("../../agents/date-time.js", () => ({
   formatUserTime: vi.fn().mockReturnValue("2026-02-10 12:00"),
   resolveUserTimeFormat: vi.fn().mockReturnValue("24h"),
