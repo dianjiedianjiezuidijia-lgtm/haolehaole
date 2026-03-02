@@ -263,6 +263,7 @@ export async function runEmbeddedPiAgent(
         sessionId: params.sessionId,
         workspaceDir: resolvedWorkspace,
         messageProvider: params.messageProvider ?? undefined,
+        isHeartbeat: params.isHeartbeat,
       };
       if (hookRunner?.hasHooks("before_model_resolve")) {
         try {
@@ -771,6 +772,7 @@ export async function runEmbeddedPiAgent(
             streamParams: params.streamParams,
             ownerNumbers: params.ownerNumbers,
             enforceFinalTag: params.enforceFinalTag,
+            isHeartbeat: params.isHeartbeat,
           });
 
           const {
