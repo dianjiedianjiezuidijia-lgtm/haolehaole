@@ -271,9 +271,9 @@ async function deliverToSession(
       sessionKey,
       idempotencyKey: randomUUID(),
       message,
-      // deliver:false = inject into session and wake the agent without forcing
+      // deliver:true = inject into session, run the agent, and deliver reply to channel
       // a reply to be pushed back to an external channel; the agent decides.
-      deliver: false,
+      deliver: true,
     },
     timeoutMs: opts?.timeoutMs ?? 10_000,
   });
