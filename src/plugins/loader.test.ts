@@ -624,6 +624,14 @@ describe("loadOpenClawPlugins", () => {
     const overridden = entries.find((entry) => entry.status === "disabled");
     expect(loaded?.origin).toBe("config");
     expect(overridden?.origin).toBe("bundled");
+    expect(
+      registry.diagnostics.some(
+        (entry) =>
+          entry.level === "warn" &&
+          entry.pluginId === "shadow" &&
+          entry.message.includes("duplicate plugin id"),
+      ),
+    ).toBe(false);
   });
 
   it("prefers bundled plugin over auto-discovered global duplicate ids", () => {
