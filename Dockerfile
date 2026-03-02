@@ -35,6 +35,20 @@ COPY --chown=node:node ui/package.json ./ui/package.json
 COPY --chown=node:node patches ./patches
 COPY --chown=node:node scripts ./scripts
 
+# Opt-in extension dependencies at build time (space-separated directory names).
+# Extensions listed here have their package.json copied into the dependency-install
+# layer so pnpm resolves their deps before the full source copy.
+# Example: docker build --build-arg OPENCLAW_EXTENSIONS="diagnostics-otel matrix" .
+ARG OPENCLAW_EXTENSIONS=""
+RUN --mount=type=bind,source=extensions,target=/tmp/extensions \
+    for ext in $OPENCLAW_EXTENSIONS; do \
+      if [ -f "/tmp/extensions/$ext/package.json" ]; then \
+        mkdir -p "./extensions/$ext" && \
+        cp "/tmp/extensions/$ext/package.json" "./extensions/$ext/package.json" && \
+        chown -R node:node "./extensions/$ext"; \
+      fi; \
+    done
+
 USER node
 # Reduce OOM risk on low-memory hosts during dependency installation.
 # Docker builds on small VMs may otherwise fail with "Killed" (exit 137).
