@@ -84,6 +84,11 @@ type GetChannelActivity = typeof import("../../infra/channel-activity.js").getCh
 type EnqueueSystemEvent = typeof import("../../infra/system-events.js").enqueueSystemEvent;
 type RunCommandWithTimeout = typeof import("../../process/exec.js").runCommandWithTimeout;
 type FormatNativeDependencyHint = typeof import("./native-deps.js").formatNativeDependencyHint;
+type DeliverToSession = (
+  sessionKey: string,
+  message: string,
+  opts?: { timeoutMs?: number },
+) => Promise<void>;
 type LoadWebMedia = typeof import("../../web/media.js").loadWebMedia;
 type DetectMime = typeof import("../../media/mime.js").detectMime;
 type MediaKindFromMime = typeof import("../../media/constants.js").mediaKindFromMime;
@@ -195,6 +200,8 @@ export type PluginRuntime = {
     enqueueSystemEvent: EnqueueSystemEvent;
     runCommandWithTimeout: RunCommandWithTimeout;
     formatNativeDependencyHint: FormatNativeDependencyHint;
+    /** Inject a message into a session and wake the agent immediately (no channel delivery). */
+    deliverToSession: DeliverToSession;
   };
   media: {
     loadWebMedia: LoadWebMedia;
