@@ -95,6 +95,16 @@ describe("buildSessionEntry", () => {
     expect(isIndexableSessionTranscriptFileName("abc.jsonl.reset.2026-02-14T19-44-05.473Z")).toBe(
       true,
     );
+    expect(
+      isIndexableSessionTranscriptFileName(
+        "abc.jsonl.reset.2026-02-14T19-44-05.473Z.deleted.2026-02-16T10-46-16.541Z",
+      ),
+    ).toBe(false);
+    expect(
+      isIndexableSessionTranscriptFileName(
+        "abc.jsonl.reset.2026-02-14T19-44-05.473Z.bak.2026-02-16T10-46-16.541Z",
+      ),
+    ).toBe(false);
     expect(isIndexableSessionTranscriptFileName("abc.jsonl.deleted.2026-02-16T10-46-16.541Z")).toBe(
       false,
     );
@@ -111,6 +121,20 @@ describe("buildSessionEntry", () => {
     await fs.mkdir(sessionsDir, { recursive: true });
     await fs.writeFile(path.join(sessionsDir, "active.jsonl"), "");
     await fs.writeFile(path.join(sessionsDir, "archived.jsonl.reset.2026-02-14T19-44-05.473Z"), "");
+    await fs.writeFile(
+      path.join(
+        sessionsDir,
+        "archived.jsonl.reset.2026-02-14T19-44-05.473Z.deleted.2026-02-16T10-46-16.541Z",
+      ),
+      "",
+    );
+    await fs.writeFile(
+      path.join(
+        sessionsDir,
+        "archived.jsonl.reset.2026-02-14T19-44-05.473Z.bak.2026-02-16T10-46-16.541Z",
+      ),
+      "",
+    );
     await fs.writeFile(path.join(sessionsDir, "pruned.jsonl.deleted.2026-02-16T10-46-16.541Z"), "");
     await fs.writeFile(path.join(sessionsDir, "ignored.jsonl.bak.2026-02-16T10-46-16.541Z"), "");
     await fs.writeFile(path.join(sessionsDir, "ignored.md"), "");

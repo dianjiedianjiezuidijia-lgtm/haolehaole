@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   formatSessionArchiveTimestamp,
+  isSessionArchiveArtifactName,
   parseSessionArchiveTimestamp,
   type SessionArchiveReason,
   resolveSessionFilePath,
@@ -220,6 +221,9 @@ export function archiveSessionTranscripts(opts: {
       }
     }
     if (!fs.existsSync(candidatePath)) {
+      continue;
+    }
+    if (isSessionArchiveArtifactName(path.basename(candidatePath))) {
       continue;
     }
     try {

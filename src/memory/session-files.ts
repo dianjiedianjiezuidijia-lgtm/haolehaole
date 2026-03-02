@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { parseSessionArchiveTimestamp } from "../config/sessions/artifacts.js";
 import { resolveSessionTranscriptsDirForAgent } from "../config/sessions/paths.js";
 import { redactSensitiveText } from "../logging/redact.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -7,8 +8,11 @@ import { hashText } from "./internal.js";
 
 const log = createSubsystemLogger("memory");
 
-const SESSION_TRANSCRIPT_FILE_RE = /\.jsonl(?:\.reset(?:\..+)?)?$/;
-const ARCHIVED_SESSION_TRANSCRIPT_FILE_RE = /\.jsonl\.reset(?:\..+)?$/;
+function isResetArchiveTranscriptFileName(fileName: string): boolean {
+  return (
+    fileName.includes(".jsonl.reset.") && parseSessionArchiveTimestamp(fileName, "reset") !== null
+  );
+}
 
 export type SessionFileEntry = {
   path: string;
@@ -26,11 +30,11 @@ export function isIndexableSessionTranscriptFileName(fileName: string): boolean 
   if (!normalized) {
     return false;
   }
-  return SESSION_TRANSCRIPT_FILE_RE.test(normalized);
+  return normalized.endsWith(".jsonl") || isResetArchiveTranscriptFileName(normalized);
 }
 
 export function isArchivedSessionTranscriptPath(filePath: string): boolean {
-  return ARCHIVED_SESSION_TRANSCRIPT_FILE_RE.test(path.basename(filePath).trim());
+  return isResetArchiveTranscriptFileName(path.basename(filePath).trim());
 }
 
 export async function listSessionFilesForAgent(agentId: string): Promise<string[]> {

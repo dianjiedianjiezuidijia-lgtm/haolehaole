@@ -848,6 +848,22 @@ describe("archiveSessionTranscripts", () => {
     }
   });
 
+  test("does not re-archive already archived transcript files", () => {
+    const ts = formatSessionArchiveTimestamp(Date.now() - 1_000);
+    const resetArchivePath = path.join(tmpDir, `sess-archive-4.jsonl.reset.${ts}`);
+    fs.writeFileSync(resetArchivePath, '{"type":"session"}\n', "utf-8");
+
+    const archived = archiveSessionTranscripts({
+      sessionId: "sess-archive-4",
+      storePath,
+      sessionFile: resetArchivePath,
+      reason: "deleted",
+    });
+
+    expect(archived).toEqual([]);
+    expect(fs.existsSync(resetArchivePath)).toBe(true);
+  });
+
   test("returns empty array when no transcript files exist", () => {
     const archived = archiveSessionTranscripts({
       sessionId: "nonexistent-session",
