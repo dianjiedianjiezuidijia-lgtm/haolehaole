@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { resolveEffectiveMessagesConfig, resolveHumanDelayConfig } from "../../agents/identity.js";
 import { createMemoryGetTool, createMemorySearchTool } from "../../agents/tools/memory-tool.js";
@@ -67,6 +68,7 @@ import { probeDiscord } from "../../discord/probe.js";
 import { resolveDiscordChannelAllowlist } from "../../discord/resolve-channels.js";
 import { resolveDiscordUserAllowlist } from "../../discord/resolve-users.js";
 import { sendMessageDiscord, sendPollDiscord } from "../../discord/send.js";
+import { callGateway } from "../../gateway/call.js";
 import { shouldLogVerbose } from "../../globals.js";
 import { monitorIMessageProvider } from "../../imessage/monitor.js";
 import { probeIMessage } from "../../imessage/probe.js";
@@ -258,11 +260,33 @@ function createRuntimeConfig(): PluginRuntime["config"] {
   };
 }
 
+async function deliverToSession(
+  sessionKey: string,
+  message: string,
+  opts?: { timeoutMs?: number; deliver?: boolean; channel?: string; to?: string },
+): Promise<void> {
+  await callGateway({
+    method: "agent",
+    params: {
+      sessionKey,
+      idempotencyKey: randomUUID(),
+      message,
+      // deliver defaults to true — run agent and route reply back to its channel
+      deliver: opts?.deliver ?? true,
+      // channel + to allow explicit routing, overriding session's last-known channel
+      ...(opts?.channel ? { channel: opts.channel } : {}),
+      ...(opts?.to ? { to: opts.to } : {}),
+    },
+    timeoutMs: opts?.timeoutMs ?? 10_000,
+  });
+}
+
 function createRuntimeSystem(): PluginRuntime["system"] {
   return {
     enqueueSystemEvent,
     runCommandWithTimeout,
     formatNativeDependencyHint,
+    deliverToSession,
   };
 }
 
