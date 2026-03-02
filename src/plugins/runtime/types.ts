@@ -87,7 +87,7 @@ type FormatNativeDependencyHint = typeof import("./native-deps.js").formatNative
 type DeliverToSession = (
   sessionKey: string,
   message: string,
-  opts?: { timeoutMs?: number },
+  opts?: { timeoutMs?: number; deliver?: boolean },
 ) => Promise<void>;
 type LoadWebMedia = typeof import("../../web/media.js").loadWebMedia;
 type DetectMime = typeof import("../../media/mime.js").detectMime;

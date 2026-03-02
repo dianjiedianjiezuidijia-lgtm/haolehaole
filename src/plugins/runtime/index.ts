@@ -263,7 +263,7 @@ function createRuntimeConfig(): PluginRuntime["config"] {
 async function deliverToSession(
   sessionKey: string,
   message: string,
-  opts?: { timeoutMs?: number },
+  opts?: { timeoutMs?: number; deliver?: boolean },
 ): Promise<void> {
   await callGateway({
     method: "agent",
@@ -271,9 +271,9 @@ async function deliverToSession(
       sessionKey,
       idempotencyKey: randomUUID(),
       message,
-      // deliver:true = inject into session, run the agent, and deliver reply to channel
+      // deliver defaults to true — run agent and route reply back to its channel
       // a reply to be pushed back to an external channel; the agent decides.
-      deliver: true,
+      deliver: opts?.deliver ?? true,
     },
     timeoutMs: opts?.timeoutMs ?? 10_000,
   });
