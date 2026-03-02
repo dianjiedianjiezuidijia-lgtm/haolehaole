@@ -102,10 +102,14 @@ export function registerSlackMessageEvents(params: {
   });
   // Slack may dispatch channel/group message subscriptions under typed event
   // names. Register explicit handlers so both delivery styles are supported.
-  ctx.app.event("message.channels", async ({ event, body }: SlackEventMiddlewareArgs) => {
+  // Widen to `string` so tsgo doesn't try to resolve these as known Bolt event
+  // literal types (they aren't in Bolt's type map, causing TS2769).
+  const channelEvent: string = "message.channels";
+  const groupEvent: string = "message.groups";
+  ctx.app.event(channelEvent, async ({ event, body }: SlackEventMiddlewareArgs) => {
     await handleIncomingMessageEvent({ event, body });
   });
-  ctx.app.event("message.groups", async ({ event, body }: SlackEventMiddlewareArgs) => {
+  ctx.app.event(groupEvent, async ({ event, body }: SlackEventMiddlewareArgs) => {
     await handleIncomingMessageEvent({ event, body });
   });
 
