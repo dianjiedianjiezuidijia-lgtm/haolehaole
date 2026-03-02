@@ -633,8 +633,8 @@ function createOpenRouterWrapper(
  * Create a streamFn wrapper that adds the Kilocode feature attribution header
  * and injects reasoning.effort based on the configured thinking level.
  *
- * The gateway manages OpenRouter-specific quirks (e.g. Anthropic cache control)
- * server-side, so we only handle header injection and reasoning here.
+ * The Kilocode provider gateway manages provider-specific quirks (e.g. cache
+ * control) server-side, so we only handle header injection and reasoning here.
  */
 function createKilocodeWrapper(
   baseStreamFn: StreamFn | undefined,
