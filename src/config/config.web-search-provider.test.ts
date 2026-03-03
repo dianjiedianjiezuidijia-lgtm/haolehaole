@@ -50,6 +50,33 @@ describe("web search provider config", () => {
 
     expect(res.ok).toBe(true);
   });
+
+  it("accepts exa provider and config", () => {
+    const res = validateConfigObject(
+      buildWebSearchProviderConfig({
+        enabled: true,
+        provider: "exa",
+        providerConfig: {
+          apiKey: "test-key",
+          numResults: 10,
+          type: "neural",
+          contents: true,
+        },
+      }),
+    );
+
+    expect(res.ok).toBe(true);
+  });
+
+  it("accepts exa provider with no extra config", () => {
+    const res = validateConfigObject(
+      buildWebSearchProviderConfig({
+        provider: "exa",
+      }),
+    );
+
+    expect(res.ok).toBe(true);
+  });
 });
 
 describe("web search provider auto-detection", () => {
@@ -63,6 +90,7 @@ describe("web search provider auto-detection", () => {
     delete process.env.PERPLEXITY_API_KEY;
     delete process.env.OPENROUTER_API_KEY;
     delete process.env.XAI_API_KEY;
+    delete process.env.EXA_API_KEY;
     delete process.env.KIMI_API_KEY;
     delete process.env.MOONSHOT_API_KEY;
   });
@@ -109,6 +137,11 @@ describe("web search provider auto-detection", () => {
   it("auto-detects kimi when only MOONSHOT_API_KEY is set", () => {
     process.env.MOONSHOT_API_KEY = "test-moonshot-key";
     expect(resolveSearchProvider({})).toBe("kimi");
+  });
+
+  it("auto-detects exa when only EXA_API_KEY is set", () => {
+    process.env.EXA_API_KEY = "test-exa-key";
+    expect(resolveSearchProvider({})).toBe("exa");
   });
 
   it("follows priority order — brave wins when multiple keys available", () => {
