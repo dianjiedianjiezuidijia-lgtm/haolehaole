@@ -3,7 +3,10 @@ import path from "node:path";
 import { resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
-import { resolvePreferredOpenClawTmpDir } from "../infra/tmp-openclaw-dir.js";
+import {
+  POSIX_OPENCLAW_TMP_DIR,
+  resolvePreferredOpenClawTmpDir,
+} from "../infra/tmp-openclaw-dir.js";
 
 type BuildMediaLocalRootsOptions = {
   preferredTmpDir?: string;
@@ -32,16 +35,26 @@ function buildMediaLocalRoots(
     path.join(resolvedStateDir, "sandboxes"),
   ];
 
-  // On macOS, os.tmpdir() returns /var/folders/.../T (not /tmp), and /tmp is a
-  // symlink to /private/tmp. Add both so files in either location are allowed.
-  // Gated to darwin to avoid broadening the trust boundary on other platforms.
+  // On macOS, os.tmpdir() returns /var/folders/.../T rather than /tmp, and /tmp
+  // is a symlink to /private/tmp. assertLocalMediaAllowed resolves symlinks on
+  // the file side, but the roots list must also cover OpenClaw-specific subdirs
+  // under each temp location so that the prefix check lands correctly.
+  // Scoped to OpenClaw-specific subdirs only — adding the entire system temp dir
+  // (/private/tmp or os.tmpdir()) would be too broad and allow any OS temp file.
   if (process.platform === "darwin") {
-    const sysTmp = os.tmpdir();
-    if (!roots.includes(sysTmp)) {
-      roots.push(sysTmp);
+    // Cover files written under the os.tmpdir()-based OpenClaw subdir
+    // (e.g. /var/folders/.../T/openclaw or /var/folders/.../T/openclaw-<uid>).
+    // preferredTmpDir already holds one of these; add the base "openclaw" prefix
+    // so the uid-less and uid-suffixed forms are both reachable via prefix match.
+    const sysTmpOpenClaw = path.join(os.tmpdir(), "openclaw");
+    if (!roots.includes(sysTmpOpenClaw)) {
+      roots.push(sysTmpOpenClaw);
     }
-    if (!roots.includes("/private/tmp")) {
-      roots.push("/private/tmp");
+    // Cover files under /private/tmp/openclaw (the realpath of POSIX_OPENCLAW_TMP_DIR).
+    // assertLocalMediaAllowed calls fs.realpath() on each root, so this entry
+    // also implicitly reaches /tmp/openclaw via symlink resolution.
+    if (!roots.includes(POSIX_OPENCLAW_TMP_DIR)) {
+      roots.push(POSIX_OPENCLAW_TMP_DIR);
     }
   }
 
