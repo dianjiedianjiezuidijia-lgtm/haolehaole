@@ -401,14 +401,13 @@ describe("dispatchTelegramMessage draft streaming", () => {
   });
 
   it.each(["block", "partial"] as const)(
-    "reuses the same preview message across tool-use rounds (%s mode)",
+    "forces new message when assistant message restarts (%s mode)",
     async (streamMode) => {
       const draftStream = createDraftStream(999);
       createTelegramDraftStream.mockReturnValue(draftStream);
       dispatchReplyWithBufferedBlockDispatcher.mockImplementation(
         async ({ dispatcherOptions, replyOptions }) => {
           await replyOptions?.onPartialReply?.({ text: "First response" });
-          // Simulates the start of a new assistant block after a tool call.
           await replyOptions?.onAssistantMessageStart?.();
           await replyOptions?.onPartialReply?.({ text: "After tool call" });
           await dispatcherOptions.deliver({ text: "After tool call" }, { kind: "final" });
@@ -419,11 +418,7 @@ describe("dispatchTelegramMessage draft streaming", () => {
 
       await dispatchWithContext({ context: createContext(), streamMode });
 
-      // forceNewMessage must NOT be called — inter-tool-call text blocks must reuse the
-      // same streaming preview instead of creating a new Telegram message per block.
-      // Creating a new message let users see each intermediate block briefly before
-      // cleanup deleted it (#32535).
-      expect(draftStream.forceNewMessage).not.toHaveBeenCalled();
+      expect(draftStream.forceNewMessage).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -449,8 +444,35 @@ describe("dispatchTelegramMessage draft streaming", () => {
     expect(draftStream.forceNewMessage).not.toHaveBeenCalled();
   });
 
-  it("reuses single preview across multi-block assistant stream instead of forking messages", async () => {
-    const answerDraftStream = createDraftStream(1001);
+  it("immediately deletes the outgoing preview when a new assistant block starts mid-stream", async () => {
+    const draftStream = createDraftStream(999);
+    createTelegramDraftStream.mockReturnValue(draftStream);
+    dispatchReplyWithBufferedBlockDispatcher.mockImplementation(
+      async ({ dispatcherOptions, replyOptions }) => {
+        await replyOptions?.onPartialReply?.({ text: "Thinking..." });
+        // Second assistant block begins after a tool call.
+        await replyOptions?.onAssistantMessageStart?.();
+        await replyOptions?.onPartialReply?.({ text: "Final answer" });
+        await dispatcherOptions.deliver({ text: "Final answer" }, { kind: "final" });
+        return { queuedFinal: true };
+      },
+    );
+    deliverReplies.mockResolvedValue({ delivered: true });
+    const bot = createBot();
+
+    await dispatchWithContext({ context: createContext(), streamMode: "partial", bot });
+
+    // The outgoing preview (message 999) must be deleted immediately on the new
+    // block boundary so users never see it as a settled message alongside the next
+    // round's streaming preview — the "flash of intermediate messages" (#32535).
+    const deleteMessageCalls = (
+      bot.api as unknown as { deleteMessage: { mock: { calls: unknown[][] } } }
+    ).deleteMessage.mock.calls;
+    expect(deleteMessageCalls).toContainEqual([123, 999]);
+  });
+
+  it("finalizes multi-message assistant stream to matching preview messages in order", async () => {
+    const answerDraftStream = createSequencedDraftStream(1001);
     const reasoningDraftStream = createDraftStream();
     createTelegramDraftStream
       .mockImplementationOnce(() => answerDraftStream)
@@ -463,7 +485,8 @@ describe("dispatchTelegramMessage draft streaming", () => {
         await replyOptions?.onAssistantMessageStart?.();
         await replyOptions?.onPartialReply?.({ text: "Message C partial" });
 
-        // Only the final text matters — earlier blocks were overwritten in-place.
+        await dispatcherOptions.deliver({ text: "Message A final" }, { kind: "final" });
+        await dispatcherOptions.deliver({ text: "Message B final" }, { kind: "final" });
         await dispatcherOptions.deliver({ text: "Message C final" }, { kind: "final" });
         return { queuedFinal: true };
       },
@@ -473,30 +496,71 @@ describe("dispatchTelegramMessage draft streaming", () => {
 
     await dispatchWithContext({ context: createContext(), streamMode: "partial" });
 
-    // No forceNewMessage — all blocks share the same preview message (#32535).
-    expect(answerDraftStream.forceNewMessage).not.toHaveBeenCalled();
-    // The single preview is edited with the final text.
-    expect(editMessageTelegram).toHaveBeenCalledWith(
+    expect(answerDraftStream.forceNewMessage).toHaveBeenCalledTimes(2);
+    expect(editMessageTelegram).toHaveBeenNthCalledWith(
+      1,
       123,
       1001,
+      "Message A final",
+      expect.any(Object),
+    );
+    expect(editMessageTelegram).toHaveBeenNthCalledWith(
+      2,
+      123,
+      1002,
+      "Message B final",
+      expect.any(Object),
+    );
+    expect(editMessageTelegram).toHaveBeenNthCalledWith(
+      3,
+      123,
+      1003,
       "Message C final",
       expect.any(Object),
     );
+    expect(deliverReplies).not.toHaveBeenCalled();
   });
 
-  it("overwrites earlier preview text in-place when multiple blocks stream into the same message", async () => {
-    const answerDraftStream = createDraftStream(1001);
+  it("maps finals correctly when first preview id resolves after message boundary", async () => {
+    let answerMessageId: number | undefined;
+    let answerDraftParams:
+      | {
+          onSupersededPreview?: (preview: { messageId: number; textSnapshot: string }) => void;
+        }
+      | undefined;
+    const answerDraftStream = {
+      update: vi.fn().mockImplementation((text: string) => {
+        if (text.includes("Message B")) {
+          answerMessageId = 1002;
+        }
+      }),
+      flush: vi.fn().mockResolvedValue(undefined),
+      messageId: vi.fn().mockImplementation(() => answerMessageId),
+      clear: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn().mockResolvedValue(undefined),
+      forceNewMessage: vi.fn().mockImplementation(() => {
+        answerMessageId = undefined;
+      }),
+    };
     const reasoningDraftStream = createDraftStream();
     createTelegramDraftStream
-      .mockImplementationOnce(() => answerDraftStream)
+      .mockImplementationOnce((params) => {
+        answerDraftParams = params as typeof answerDraftParams;
+        return answerDraftStream;
+      })
       .mockImplementationOnce(() => reasoningDraftStream);
     dispatchReplyWithBufferedBlockDispatcher.mockImplementation(
       async ({ dispatcherOptions, replyOptions }) => {
         await replyOptions?.onPartialReply?.({ text: "Message A partial" });
         await replyOptions?.onAssistantMessageStart?.();
-        // Second block overwrites A in the same preview message.
         await replyOptions?.onPartialReply?.({ text: "Message B partial" });
+        // Simulate late resolution of message A preview ID after boundary rotation.
+        answerDraftParams?.onSupersededPreview?.({
+          messageId: 1001,
+          textSnapshot: "Message A partial",
+        });
 
+        await dispatcherOptions.deliver({ text: "Message A final" }, { kind: "final" });
         await dispatcherOptions.deliver({ text: "Message B final" }, { kind: "final" });
         return { queuedFinal: true };
       },
@@ -506,14 +570,21 @@ describe("dispatchTelegramMessage draft streaming", () => {
 
     await dispatchWithContext({ context: createContext(), streamMode: "partial" });
 
-    // Preview reused — no forceNewMessage, single edit with the final text.
-    expect(answerDraftStream.forceNewMessage).not.toHaveBeenCalled();
-    expect(editMessageTelegram).toHaveBeenCalledWith(
+    expect(editMessageTelegram).toHaveBeenNthCalledWith(
+      1,
       123,
       1001,
+      "Message A final",
+      expect.any(Object),
+    );
+    expect(editMessageTelegram).toHaveBeenNthCalledWith(
+      2,
+      123,
+      1002,
       "Message B final",
       expect.any(Object),
     );
+    expect(deliverReplies).not.toHaveBeenCalled();
   });
 
   it.each(["partial", "block"] as const)(
@@ -562,18 +633,49 @@ describe("dispatchTelegramMessage draft streaming", () => {
     },
   );
 
-  it("does not create superseded previews when preview reuse is active", async () => {
-    const answerDraftStream = createDraftStream(1001);
+  it("maps finals correctly when archived preview id arrives during final flush", async () => {
+    let answerMessageId: number | undefined;
+    let answerDraftParams:
+      | {
+          onSupersededPreview?: (preview: { messageId: number; textSnapshot: string }) => void;
+        }
+      | undefined;
+    let emittedSupersededPreview = false;
+    const answerDraftStream = {
+      update: vi.fn().mockImplementation((text: string) => {
+        if (text.includes("Message B")) {
+          answerMessageId = 1002;
+        }
+      }),
+      flush: vi.fn().mockImplementation(async () => {
+        if (!emittedSupersededPreview) {
+          emittedSupersededPreview = true;
+          answerDraftParams?.onSupersededPreview?.({
+            messageId: 1001,
+            textSnapshot: "Message A partial",
+          });
+        }
+      }),
+      messageId: vi.fn().mockImplementation(() => answerMessageId),
+      clear: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn().mockResolvedValue(undefined),
+      forceNewMessage: vi.fn().mockImplementation(() => {
+        answerMessageId = undefined;
+      }),
+    };
     const reasoningDraftStream = createDraftStream();
     createTelegramDraftStream
-      .mockImplementationOnce(() => answerDraftStream)
+      .mockImplementationOnce((params) => {
+        answerDraftParams = params as typeof answerDraftParams;
+        return answerDraftStream;
+      })
       .mockImplementationOnce(() => reasoningDraftStream);
     dispatchReplyWithBufferedBlockDispatcher.mockImplementation(
       async ({ dispatcherOptions, replyOptions }) => {
         await replyOptions?.onPartialReply?.({ text: "Message A partial" });
         await replyOptions?.onAssistantMessageStart?.();
         await replyOptions?.onPartialReply?.({ text: "Message B partial" });
-        // Only a single final delivery needed since both blocks shared the same preview.
+        await dispatcherOptions.deliver({ text: "Message A final" }, { kind: "final" });
         await dispatcherOptions.deliver({ text: "Message B final" }, { kind: "final" });
         return { queuedFinal: true };
       },
@@ -583,14 +685,21 @@ describe("dispatchTelegramMessage draft streaming", () => {
 
     await dispatchWithContext({ context: createContext(), streamMode: "partial" });
 
-    // No forceNewMessage means no generation change, so onSupersededPreview never fires.
-    expect(answerDraftStream.forceNewMessage).not.toHaveBeenCalled();
-    expect(editMessageTelegram).toHaveBeenCalledWith(
+    expect(editMessageTelegram).toHaveBeenNthCalledWith(
+      1,
       123,
       1001,
+      "Message A final",
+      expect.any(Object),
+    );
+    expect(editMessageTelegram).toHaveBeenNthCalledWith(
+      2,
+      123,
+      1002,
       "Message B final",
       expect.any(Object),
     );
+    expect(deliverReplies).not.toHaveBeenCalled();
   });
 
   it.each(["block", "partial"] as const)(
