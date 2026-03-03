@@ -149,17 +149,29 @@ const PROVIDER_ALIAS_MAP: Record<string, string> = {
   lark: "feishu",
 };
 
-function normalizeProviderForComparison(value?: string): string | undefined {
-  const trimmed = value?.trim();
-  if (!trimmed) {
+function normalizeProviderForSuppression(provider?: string): string | undefined {
+  const raw = provider?.trim();
+  if (!raw) {
     return undefined;
   }
-  const lowered = trimmed.toLowerCase();
-  const normalizedChannel = normalizeChannelId(trimmed);
+  const lowered = raw.toLowerCase();
+  const normalizedChannel = normalizeChannelId(raw);
   if (normalizedChannel) {
     return normalizedChannel;
   }
   return PROVIDER_ALIAS_MAP[lowered] ?? lowered;
+}
+
+function resolveTargetProviderForSuppression(params: {
+  currentProvider: string;
+  targetProvider?: string;
+}): string {
+  const targetProvider = normalizeProviderForSuppression(params.targetProvider);
+  // "message" is a placeholder for providerless sends; treat it as wildcard.
+  if (!targetProvider || targetProvider === "message") {
+    return params.currentProvider;
+  }
+  return targetProvider;
 }
 
 export function shouldSuppressMessagingToolReplies(params: {
@@ -168,7 +180,7 @@ export function shouldSuppressMessagingToolReplies(params: {
   originatingTo?: string;
   accountId?: string;
 }): boolean {
-  const provider = normalizeProviderForComparison(params.messageProvider);
+  const provider = normalizeProviderForSuppression(params.messageProvider);
   if (!provider) {
     return false;
   }
@@ -182,16 +194,14 @@ export function shouldSuppressMessagingToolReplies(params: {
     return false;
   }
   return sentTargets.some((target) => {
-    const targetProvider = normalizeProviderForComparison(target?.provider);
-    if (!targetProvider) {
+    const targetProvider = resolveTargetProviderForSuppression({
+      currentProvider: provider,
+      targetProvider: target?.provider,
+    });
+    if (targetProvider !== provider) {
       return false;
     }
-    const isGenericMessageProvider = targetProvider === "message";
-    if (!isGenericMessageProvider && targetProvider !== provider) {
-      return false;
-    }
-    const targetNormalizationProvider = isGenericMessageProvider ? provider : targetProvider;
-    const targetKey = normalizeTargetForProvider(targetNormalizationProvider, target.to);
+    const targetKey = normalizeTargetForProvider(targetProvider, target.to);
     if (!targetKey) {
       return false;
     }
