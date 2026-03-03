@@ -21,6 +21,7 @@ import {
   mergeDeliveryContext,
   normalizeDeliveryContext,
 } from "../utils/delivery-context.js";
+import { parseInlineDirectives } from "../utils/directive-tags.js";
 import { isDeliverableMessageChannel, isInternalMessageChannel } from "../utils/message-channel.js";
 import {
   buildAnnounceIdFromChildRun,
@@ -73,7 +74,12 @@ function buildCompletionDeliveryMessage(params: {
   outcome?: SubagentRunOutcome;
   announceType?: SubagentAnnounceType;
 }): string {
-  const findingsText = params.findings.trim();
+  // Strip only [[reply_to:...]] tags; preserve MEDIA: lines and [[audio_as_voice]]
+  // so the downstream send path can parse them for attachments/voice flags (#24600)
+  const findingsText = parseInlineDirectives(params.findings, {
+    stripReplyTags: true,
+    stripAudioTag: false,
+  }).text.trim();
   if (isAnnounceSkip(findingsText)) {
     return "";
   }
