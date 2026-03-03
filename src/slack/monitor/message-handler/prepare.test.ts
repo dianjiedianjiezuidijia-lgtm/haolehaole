@@ -16,6 +16,10 @@ import {
   createSlackTestAccount as createSlackAccount,
 } from "./prepare.test-helpers.js";
 
+vi.mock("../../../pairing/pairing-store.js", () => ({
+  readChannelAllowFromStore: vi.fn().mockResolvedValue([]),
+}));
+
 describe("slack prepareSlackMessage inbound contract", () => {
   let fixtureRoot = "";
   let caseId = 0;
