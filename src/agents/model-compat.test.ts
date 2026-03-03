@@ -139,8 +139,8 @@ describe("normalizeModelCompat", () => {
   it("forces supportsDeveloperRole off for DashScope provider ids", () => {
     const model = {
       ...baseModel(),
-      provider: "dashscope",
-      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      provider: "bailian",
+      baseUrl: "https://bailian.aliyuncs.com/compatible-mode/v1",
     };
     delete (model as { compat?: unknown }).compat;
     const normalized = normalizeModelCompat(model);
@@ -153,7 +153,7 @@ describe("normalizeModelCompat", () => {
     const model = {
       ...baseModel(),
       provider: "custom-qwen",
-      baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      baseUrl: "https://bailian-intl.aliyuncs.com/compatible-mode/v1",
     };
     delete (model as { compat?: unknown }).compat;
     const normalized = normalizeModelCompat(model);
