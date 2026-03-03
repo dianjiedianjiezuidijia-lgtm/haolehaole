@@ -30,34 +30,115 @@ export type FeishuMessageInfo = {
   createTime?: number;
 };
 
+const CARD_MAX_NODES = 500;
+const CARD_MAX_OUTPUT_CHARS = 8000;
+// Cap the number of child-arrays enqueued to prevent wide column_set or note
+// structures from causing unbounded queue growth / memory exhaustion.
+const CARD_MAX_QUEUED_ARRAYS = 64;
+
+// Strip ANSI CSI/OSC escape sequences and non-printable control characters
+// (except \n and \t) from card text before it reaches logs or LLM context.
+// Prevents log/terminal injection via attacker-influenced card payloads (CWE-117).
+const ANSI_ESCAPE_RE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*\x07)/g;
+const CONTROL_CHAR_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
+
+function sanitizeCardText(s: string): string {
+  return s.replace(ANSI_ESCAPE_RE, "").replace(CONTROL_CHAR_RE, "");
+}
+
+/**
+ * Iterative BFS extraction of visible text from a Feishu interactive card.
+ * Bounded by CARD_MAX_NODES, CARD_MAX_OUTPUT_CHARS, and CARD_MAX_QUEUED_ARRAYS
+ * to guard against deeply-nested or wide attacker-influenced card payloads (DoS).
+ * Uses an index-based queue to avoid O(n²) cost from Array.shift().
+ */
+function extractCardTextElements(root: unknown[]): string[] {
+  const out: string[] = [];
+  const queue: unknown[][] = [root];
+  let qi = 0; // index-based dequeue — avoids O(n²) from shift()
+  let seenNodes = 0;
+  let outChars = 0;
+
+  while (qi < queue.length && seenNodes < CARD_MAX_NODES && outChars < CARD_MAX_OUTPUT_CHARS) {
+    const nodes = queue[qi++];
+    for (const element of nodes) {
+      if (++seenNodes > CARD_MAX_NODES) break;
+      if (!element || typeof element !== "object") continue;
+      const el = element as Record<string, unknown>;
+      const tag = el.tag;
+
+      const pushText = (s: string) => {
+        if (!s || outChars >= CARD_MAX_OUTPUT_CHARS) return;
+        const clean = sanitizeCardText(s);
+        const clipped = clean.slice(0, CARD_MAX_OUTPUT_CHARS - outChars);
+        out.push(clipped);
+        outChars += clipped.length;
+      };
+
+      const enqueue = (arr: unknown[]) => {
+        if (queue.length < CARD_MAX_QUEUED_ARRAYS) queue.push(arr);
+      };
+
+      if (tag === "div" && el.text && typeof el.text === "object") {
+        const c = (el.text as Record<string, unknown>).content;
+        if (typeof c === "string") pushText(c);
+      } else if (
+        (tag === "markdown" || tag === "plain_text" || tag === "lark_md") &&
+        typeof el.content === "string"
+      ) {
+        pushText(el.content);
+      } else if (tag === "header" && el.title && typeof el.title === "object") {
+        const c = (el.title as Record<string, unknown>).content;
+        if (typeof c === "string") pushText(c);
+      } else if (tag === "note" && Array.isArray(el.elements)) {
+        enqueue(el.elements as unknown[]);
+      } else if (tag === "column_set" && Array.isArray(el.columns)) {
+        for (const col of el.columns as unknown[]) {
+          if (
+            col &&
+            typeof col === "object" &&
+            Array.isArray((col as Record<string, unknown>).elements)
+          ) {
+            enqueue((col as Record<string, unknown>).elements as unknown[]);
+            if (queue.length >= CARD_MAX_QUEUED_ARRAYS) break; // fanout cap
+          }
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
 function parseInteractiveCardContent(parsed: unknown): string {
   if (!parsed || typeof parsed !== "object") {
     return "[Interactive Card]";
   }
 
-  const candidate = parsed as { elements?: unknown };
-  if (!Array.isArray(candidate.elements)) {
-    return "[Interactive Card]";
+  const card = parsed as Record<string, unknown>;
+  const texts: string[] = [];
+
+  // Extract header title if present (sits outside the elements array)
+  if (card.header && typeof card.header === "object") {
+    texts.push(
+      ...extractCardTextElements([
+        { tag: "header", title: (card.header as Record<string, unknown>).title },
+      ]),
+    );
   }
 
-  const texts: string[] = [];
-  for (const element of candidate.elements) {
-    if (!element || typeof element !== "object") {
-      continue;
-    }
-    const item = element as {
-      tag?: string;
-      content?: string;
-      text?: { content?: string };
-    };
-    if (item.tag === "div" && typeof item.text?.content === "string") {
-      texts.push(item.text.content);
-      continue;
-    }
-    if (item.tag === "markdown" && typeof item.content === "string") {
-      texts.push(item.content);
-    }
-  }
+  // Extract body elements — support both schema 1.0 (card.elements) and
+  // schema 2.0 (card.body.elements, used by buildMarkdownCard and most
+  // modern Feishu alert/notification cards).
+  const bodyElements = Array.isArray(card.elements)
+    ? (card.elements as unknown[])
+    : card.body &&
+        typeof card.body === "object" &&
+        Array.isArray((card.body as Record<string, unknown>).elements)
+      ? ((card.body as Record<string, unknown>).elements as unknown[])
+      : [];
+  texts.push(...extractCardTextElements(bodyElements));
+
   return texts.join("\n").trim() || "[Interactive Card]";
 }
 
