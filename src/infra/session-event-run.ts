@@ -263,11 +263,11 @@ async function runSessionEventOnce(params: {
     return { status: "skipped", reason: "invalid-session" };
   }
 
-  const { cfg, canonicalKey, entry } = loadSessionEntry(sessionKey);
+  const { cfg, canonicalKey, entry, legacyKey } = loadSessionEntry(sessionKey);
   if (!isAgentScopedSessionKey(canonicalKey)) {
     return { status: "skipped", reason: "non-agent-session" };
   }
-  const candidateSessionKeys = resolveSessionEventQueueKeys([canonicalKey, sessionKey]);
+  const candidateSessionKeys = resolveSessionEventQueueKeys([canonicalKey, sessionKey, legacyKey]);
   const dispatchSessionKey = resolveSessionEventQueueKey(candidateSessionKeys);
   if (!dispatchSessionKey) {
     return { status: "skipped", reason: "no-system-events" };
