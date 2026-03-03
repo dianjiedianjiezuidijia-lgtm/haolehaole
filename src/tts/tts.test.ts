@@ -290,6 +290,39 @@ describe("tts", () => {
     it("keeps backward-compatible behavior when agent TTS is not provided", () => {
       expect(resolveTtsConfig(cfg, undefined)).toEqual(resolveTtsConfig(cfg));
     });
+
+    it("deep-merges elevenlabs voiceSettings without losing global fields", () => {
+      const cfgWithSettings: OpenClawConfig = {
+        agents: { defaults: { model: { primary: "openai/gpt-4o-mini" } } },
+        messages: {
+          tts: {
+            elevenlabs: {
+              voiceId: "global-voice",
+              voiceSettings: {
+                stability: 0.7,
+                similarityBoost: 0.8,
+                style: 0.3,
+                useSpeakerBoost: true,
+                speed: 1.0,
+              },
+            },
+          },
+        },
+      };
+      const resolved = resolveTtsConfig(cfgWithSettings, {
+        elevenlabs: {
+          voiceSettings: {
+            stability: 0.9,
+          },
+        },
+      });
+
+      expect(resolved.elevenlabs.voiceSettings.stability).toBe(0.9);
+      expect(resolved.elevenlabs.voiceSettings.similarityBoost).toBe(0.8);
+      expect(resolved.elevenlabs.voiceSettings.style).toBe(0.3);
+      expect(resolved.elevenlabs.voiceSettings.useSpeakerBoost).toBe(true);
+      expect(resolved.elevenlabs.voiceSettings.speed).toBe(1.0);
+    });
   });
 
   describe("parseTtsDirectives", () => {

@@ -282,6 +282,14 @@ function mergeTtsConfig(globalTts: TtsConfig, agentTts?: TtsConfig): TtsConfig {
 
   const elevenlabs = mergeDefinedShallow(globalTts.elevenlabs, agentTts.elevenlabs);
   if (elevenlabs) {
+    // Deep-merge voiceSettings so agent can override individual fields without losing global ones
+    const voiceSettings = mergeDefinedShallow(
+      globalTts.elevenlabs?.voiceSettings,
+      agentTts.elevenlabs?.voiceSettings,
+    );
+    if (voiceSettings) {
+      elevenlabs.voiceSettings = voiceSettings;
+    }
     merged.elevenlabs = elevenlabs;
   }
 
