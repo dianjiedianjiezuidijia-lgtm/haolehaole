@@ -596,19 +596,13 @@ export const dispatchTelegramMessage = async ({
         onAssistantMessageStart: answerLane.stream
           ? async () => {
               reasoningStepState.resetForNextStep();
-              if (answerLane.hasStreamedMessage) {
-                const previewMessageId = answerLane.stream?.messageId();
-                // Only archive previews that still need a matching final text update.
-                // Once a preview has already been finalized, archiving it here causes
-                // cleanup to delete a user-visible final message on later media-only turns.
-                if (typeof previewMessageId === "number" && !finalizedPreviewByLane.answer) {
-                  archivedAnswerPreviews.push({
-                    messageId: previewMessageId,
-                    textSnapshot: answerLane.lastPartialText,
-                  });
-                }
-                answerLane.stream?.forceNewMessage();
-              }
+              // Do not archive the current preview or force a new Telegram message when a
+              // new assistant block starts between tool calls. Forking a new message here
+              // lets users briefly see each intermediate text block as a standalone message
+              // before cleanup deletes it — the "flash of intermediate messages" reported
+              // in #32535. Reusing the same preview message (by keeping the stream's
+              // message ID intact) means each intermediate text block overwrites the
+              // previous one in place; only the final reply is ever visible.
               resetDraftLaneState(answerLane);
               // New assistant message boundary: this lane now tracks a fresh preview lifecycle.
               finalizedPreviewByLane.answer = false;
