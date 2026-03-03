@@ -602,6 +602,11 @@ export const dispatchTelegramMessage = async ({
                 // Once a preview has already been finalized, archiving it here causes
                 // cleanup to delete a user-visible final message on later media-only turns.
                 if (typeof previewMessageId === "number" && !finalizedPreviewByLane.answer) {
+                  // Immediately remove the outgoing streaming preview so users do not
+                  // briefly see it as a settled intermediate message while the next
+                  // tool-use round streams (#32535). Archive it so the finalization path
+                  // can fall through to sendPayload when the edit inevitably fails.
+                  bot.api.deleteMessage(chatId, previewMessageId).catch(() => {});
                   archivedAnswerPreviews.push({
                     messageId: previewMessageId,
                     textSnapshot: answerLane.lastPartialText,
