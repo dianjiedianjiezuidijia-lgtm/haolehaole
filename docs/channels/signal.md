@@ -189,7 +189,7 @@ For a single user running OpenClaw as a personal assistant over Signal DMs:
 {
   channels: {
     signal: {
-      // Send read receipts so you know when the bot is typing
+      // Send read receipts so the sender can see their message was received
       sendReadReceipts: true,
       // Split long messages into manageable chunks
       chunkMode: "paragraph",
