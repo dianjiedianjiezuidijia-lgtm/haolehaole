@@ -20,6 +20,7 @@ import type { ModelAuthMode } from "./model-auth.js";
 import { createOpenClawTools } from "./openclaw-tools.js";
 import { wrapToolWithAbortSignal } from "./pi-tools.abort.js";
 import { wrapToolWithBeforeToolCallHook } from "./pi-tools.before-tool-call.js";
+import { assertRequiredParams } from "./pi-tools.params.js";
 import {
   isToolAllowedByPolicies,
   resolveEffectiveToolPolicy,
@@ -27,7 +28,6 @@ import {
   resolveSubagentToolPolicy,
 } from "./pi-tools.policy.js";
 import {
-  assertRequiredParams,
   createHostWorkspaceEditTool,
   createHostWorkspaceWriteTool,
   createOpenClawReadTool,
