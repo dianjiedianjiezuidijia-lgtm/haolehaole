@@ -1,0 +1,110 @@
+/**
+ * Redacts sensitive tokens from config output, logs, and error messages.
+ * T-ACCESS-003 residual risk: tokens visible in plaintext.
+ *
+ * Standalone module — call installLogRedaction() from the gateway
+ * entrypoint to activate. Integration is a follow-up PR.
+ */
+
+import { inspect } from "util";
+
+// Matches known-sensitive JSON field names including suffix variants
+// (e.g. botToken, webhookSecret, signingSecret, authToken).
+const SENSITIVE_FIELD_PATTERN =
+  /("(?:\w*(?:token|password|secret|api_key|apiKey))\w*"\s*:\s*")([^"]+)(")/gi;
+
+// Case-insensitive per RFC 6750, full token68 charset per RFC 7235.
+const BEARER_PATTERN = /(bearer\s+)([\w\-\.+/=~]+)/gi;
+
+function mask(token: string): string {
+  if (token.length <= 8) return "****";
+  return token.slice(0, 4) + "****" + token.slice(-4);
+}
+
+export function redactTokens(input: string): string {
+  return input
+    .replace(SENSITIVE_FIELD_PATTERN, (_m, pre, token, post) => {
+      return `${pre}${mask(token)}${post}`;
+    })
+    .replace(BEARER_PATTERN, (_m, pre, token) => {
+      return `${pre}${mask(token)}`;
+    });
+}
+
+function stringify(arg: any): any {
+  if (typeof arg === "string") return redactTokens(arg);
+
+  if (arg instanceof Error) {
+    const clone: Error = Object.create(Object.getPrototypeOf(arg));
+    // Redact all own enumerable properties (catches custom fields
+    // like err.apiKey, err.responseBody, err.botToken, etc.)
+    for (const key of Object.keys(arg)) {
+      const val = (arg as any)[key];
+      if (typeof val === "string") {
+        (clone as any)[key] = redactTokens(val);
+      } else if (typeof val === "object" && val !== null) {
+        try {
+          (clone as any)[key] = JSON.parse(redactTokens(JSON.stringify(val)));
+        } catch {
+          (clone as any)[key] = "[nested object: redaction failed]";
+        }
+      } else {
+        (clone as any)[key] = val;
+      }
+    }
+    clone.message = redactTokens(arg.message);
+    if (arg.stack) clone.stack = redactTokens(arg.stack);
+    return clone;
+  }
+
+  if (typeof arg === "object" && arg !== null) {
+    try {
+      return JSON.parse(redactTokens(JSON.stringify(arg)));
+    } catch {
+      // Circular refs, BigInt, etc. Use util.inspect which handles
+      // these gracefully, then redact the resulting string.
+      return redactTokens(
+        inspect(arg, { depth: 3, maxStringLength: 200, breakLength: Infinity }),
+      );
+    }
+  }
+
+  return arg;
+}
+
+let installed = false;
+let savedOriginals: Record<string, (...args: any[]) => void> = {};
+
+/**
+ * Wraps all console output methods to redact tokens automatically.
+ * Idempotent. Call uninstallLogRedaction() to restore originals.
+ */
+export function installLogRedaction(): void {
+  if (installed) return;
+  installed = true;
+
+  const methods = [
+    "log", "info", "debug", "warn", "error", "trace", "dir", "table",
+  ] as const;
+
+  for (const level of methods) {
+    if (typeof console[level] !== "function") continue;
+    savedOriginals[level] = console[level];
+    (console as any)[level] = (...args: any[]) => {
+      const redacted = args.map(stringify);
+      savedOriginals[level].apply(console, redacted);
+    };
+  }
+}
+
+/**
+ * Restores original console methods. Useful in test teardown.
+ */
+export function uninstallLogRedaction(): void {
+  if (!installed) return;
+  for (const [level, fn] of Object.entries(savedOriginals)) {
+    (console as any)[level] = fn;
+  }
+  savedOriginals = {};
+  installed = false;
+}
