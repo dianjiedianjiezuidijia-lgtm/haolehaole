@@ -1,4 +1,3 @@
-import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
 const { detectChangedScope } = (await import("../../scripts/ci-changed-scope.mjs")) as unknown as {
