@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import type { loadSessionEntry as loadSessionEntryType } from "../gateway/session-utils.js";
+import type { resolveGatewaySessionStoreTarget as resolveGatewaySessionStoreTargetType } from "../gateway/session-utils.js";
 
 const {
   dispatchInboundMessageWithDispatcherMock,
   createReplyPrefixOptionsMock,
   loadSessionEntryMock,
+  resolveGatewaySessionStoreTargetMock,
   routeReplyMock,
   hasSystemEventsMock,
   getQueueSizeMock,
@@ -38,6 +40,16 @@ const {
       legacyKey: undefined,
     }),
   ),
+  resolveGatewaySessionStoreTargetMock: vi.fn(
+    (
+      params: Parameters<typeof resolveGatewaySessionStoreTargetType>[0],
+    ): ReturnType<typeof resolveGatewaySessionStoreTargetType> => ({
+      agentId: "main",
+      storePath: "/tmp/sessions.json",
+      canonicalKey: params.key,
+      storeKeys: [params.key],
+    }),
+  ),
   routeReplyMock: vi.fn(async () => ({ ok: true })),
 }));
 
@@ -49,6 +61,7 @@ vi.mock("../channels/reply-prefix.js", () => ({
 }));
 vi.mock("../gateway/session-utils.js", () => ({
   loadSessionEntry: loadSessionEntryMock,
+  resolveGatewaySessionStoreTarget: resolveGatewaySessionStoreTargetMock,
 }));
 vi.mock("../auto-reply/reply/route-reply.js", () => ({
   routeReply: routeReplyMock,
@@ -77,6 +90,17 @@ describe("triggerSessionEventRun", () => {
     loadSessionEntryMock.mockClear();
     hasSystemEventsMock.mockReset();
     hasSystemEventsMock.mockReturnValue(true);
+    resolveGatewaySessionStoreTargetMock.mockReset();
+    resolveGatewaySessionStoreTargetMock.mockImplementation(
+      (
+        params: Parameters<typeof resolveGatewaySessionStoreTargetType>[0],
+      ): ReturnType<typeof resolveGatewaySessionStoreTargetType> => ({
+        agentId: "main",
+        storePath: "/tmp/sessions.json",
+        canonicalKey: params.key,
+        storeKeys: [params.key],
+      }),
+    );
     getQueueSizeMock.mockReset();
     getQueueSizeMock.mockReturnValue(0);
     routeReplyMock.mockReset();
@@ -179,6 +203,16 @@ describe("triggerSessionEventRun", () => {
         legacyKey: "main",
       }),
     );
+    resolveGatewaySessionStoreTargetMock.mockImplementationOnce(
+      (
+        _params: Parameters<typeof resolveGatewaySessionStoreTargetType>[0],
+      ): ReturnType<typeof resolveGatewaySessionStoreTargetType> => ({
+        agentId: "ops",
+        storePath: "/tmp/sessions.json",
+        canonicalKey: "agent:ops:work",
+        storeKeys: ["agent:ops:work", "main"],
+      }),
+    );
 
     const triggered = await triggerSessionEventRun({
       sessionKey: "main",
@@ -209,6 +243,16 @@ describe("triggerSessionEventRun", () => {
         legacyKey: "main",
       }),
     );
+    resolveGatewaySessionStoreTargetMock.mockImplementationOnce(
+      (
+        _params: Parameters<typeof resolveGatewaySessionStoreTargetType>[0],
+      ): ReturnType<typeof resolveGatewaySessionStoreTargetType> => ({
+        agentId: "ops",
+        storePath: "/tmp/sessions.json",
+        canonicalKey: "agent:ops:work",
+        storeKeys: ["agent:ops:work", "main"],
+      }),
+    );
     hasSystemEventsMock.mockImplementation((key: string) => key === "main");
 
     const triggered = await triggerSessionEventRun({
@@ -222,7 +266,7 @@ describe("triggerSessionEventRun", () => {
     expect(params?.ctx?.SessionKey).toBe("main");
   });
 
-  it("includes legacy alias queue keys when wake is requested with canonical key", async () => {
+  it("includes resolver alias queue keys when wake is requested with canonical key", async () => {
     loadSessionEntryMock.mockImplementationOnce(
       (_sessionKey: string): ReturnType<typeof loadSessionEntryType> => ({
         cfg: { session: { mainKey: "agent:ops:work" } } as OpenClawConfig,
@@ -235,7 +279,17 @@ describe("triggerSessionEventRun", () => {
           lastTo: "C123",
         },
         canonicalKey: "agent:ops:work",
-        legacyKey: "main",
+        legacyKey: undefined,
+      }),
+    );
+    resolveGatewaySessionStoreTargetMock.mockImplementationOnce(
+      (
+        _params: Parameters<typeof resolveGatewaySessionStoreTargetType>[0],
+      ): ReturnType<typeof resolveGatewaySessionStoreTargetType> => ({
+        agentId: "ops",
+        storePath: "/tmp/sessions.json",
+        canonicalKey: "agent:ops:work",
+        storeKeys: ["agent:ops:work", "main"],
       }),
     );
     hasSystemEventsMock.mockImplementation((key: string) => key === "main");
@@ -266,6 +320,16 @@ describe("triggerSessionEventRun", () => {
         },
         canonicalKey: "agent:ops:work",
         legacyKey: inputKey === "main" ? "main" : undefined,
+      }),
+    );
+    resolveGatewaySessionStoreTargetMock.mockImplementation(
+      (
+        _params: Parameters<typeof resolveGatewaySessionStoreTargetType>[0],
+      ): ReturnType<typeof resolveGatewaySessionStoreTargetType> => ({
+        agentId: "ops",
+        storePath: "/tmp/sessions.json",
+        canonicalKey: "agent:ops:work",
+        storeKeys: ["agent:ops:work", "main"],
       }),
     );
 

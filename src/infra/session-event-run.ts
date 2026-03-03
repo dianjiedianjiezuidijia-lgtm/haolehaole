@@ -3,7 +3,7 @@ import { dispatchInboundMessageWithDispatcher } from "../auto-reply/dispatch.js"
 import { routeReply } from "../auto-reply/reply/route-reply.js";
 import { normalizeChannelId } from "../channels/plugins/index.js";
 import { createReplyPrefixOptions } from "../channels/reply-prefix.js";
-import { loadSessionEntry } from "../gateway/session-utils.js";
+import { loadSessionEntry, resolveGatewaySessionStoreTarget } from "../gateway/session-utils.js";
 import { logWarn } from "../logger.js";
 import { getQueueSize } from "../process/command-queue.js";
 import { CommandLane } from "../process/lanes.js";
@@ -263,11 +263,22 @@ async function runSessionEventOnce(params: {
     return { status: "skipped", reason: "invalid-session" };
   }
 
-  const { cfg, canonicalKey, entry, legacyKey } = loadSessionEntry(sessionKey);
+  const { cfg, canonicalKey, entry, legacyKey, store } = loadSessionEntry(sessionKey);
   if (!isAgentScopedSessionKey(canonicalKey)) {
     return { status: "skipped", reason: "non-agent-session" };
   }
-  const candidateSessionKeys = resolveSessionEventQueueKeys([canonicalKey, sessionKey, legacyKey]);
+  const { storeKeys } = resolveGatewaySessionStoreTarget({
+    cfg,
+    key: sessionKey,
+    store,
+    scanLegacyKeys: true,
+  });
+  const candidateSessionKeys = resolveSessionEventQueueKeys([
+    ...storeKeys,
+    canonicalKey,
+    sessionKey,
+    legacyKey,
+  ]);
   const dispatchSessionKey = resolveSessionEventQueueKey(candidateSessionKeys);
   if (!dispatchSessionKey) {
     return { status: "skipped", reason: "no-system-events" };
