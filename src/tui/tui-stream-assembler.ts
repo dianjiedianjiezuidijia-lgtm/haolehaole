@@ -10,6 +10,7 @@ type RunStreamState = {
   contentText: string;
   contentBlocks: string[];
   sawNonTextContentBlocks: boolean;
+  postBoundaryContinuationStart: number | null;
   displayText: string;
 };
 
@@ -100,6 +101,41 @@ function shouldPreserveBoundaryDroppedText(params: {
   });
 }
 
+function shouldAppendPostBoundaryContinuation(params: {
+  boundaryDropMode: BoundaryDropMode;
+  streamedSawNonTextContentBlocks: boolean;
+  incomingSawNonTextContentBlocks: boolean;
+  streamedTextBlocks: string[];
+  nextContentBlocks: string[];
+}) {
+  if (params.boundaryDropMode !== "streamed-or-incoming") {
+    return false;
+  }
+  if (!params.streamedSawNonTextContentBlocks && !params.incomingSawNonTextContentBlocks) {
+    return false;
+  }
+  if (params.streamedTextBlocks.length === 0 || params.nextContentBlocks.length === 0) {
+    return false;
+  }
+  return params.nextContentBlocks.every((block) => !params.streamedTextBlocks.includes(block));
+}
+
+function isSnapshotCompatibleContinuation(params: {
+  previousBlocks: string[];
+  nextBlocks: string[];
+}): boolean {
+  if (params.previousBlocks.length === 0 || params.nextBlocks.length === 0) {
+    return false;
+  }
+  if (params.previousBlocks.length !== params.nextBlocks.length) {
+    return false;
+  }
+  return params.nextBlocks.every((block, index) => {
+    const previous = params.previousBlocks[index] ?? "";
+    return block === previous || block.startsWith(previous) || previous.startsWith(block);
+  });
+}
+
 export class TuiStreamAssembler {
   private runs = new Map<string, RunStreamState>();
 
@@ -111,6 +147,7 @@ export class TuiStreamAssembler {
         contentText: "",
         contentBlocks: [],
         sawNonTextContentBlocks: false,
+        postBoundaryContinuationStart: null,
         displayText: "",
       };
       this.runs.set(runId, state);
@@ -141,10 +178,38 @@ export class TuiStreamAssembler {
         streamedTextBlocks: state.contentBlocks,
         nextContentBlocks,
       });
+      const shouldAppendContinuation = shouldAppendPostBoundaryContinuation({
+        boundaryDropMode,
+        streamedSawNonTextContentBlocks: state.sawNonTextContentBlocks,
+        incomingSawNonTextContentBlocks: sawNonTextContentBlocks,
+        streamedTextBlocks: state.contentBlocks,
+        nextContentBlocks,
+      });
 
-      if (!shouldKeepStreamedBoundaryText) {
+      if (shouldAppendContinuation) {
+        const continuationStart = state.postBoundaryContinuationStart;
+        const canReplacePriorContinuation =
+          continuationStart != null &&
+          continuationStart >= 0 &&
+          continuationStart <= state.contentBlocks.length &&
+          isSnapshotCompatibleContinuation({
+            previousBlocks: state.contentBlocks.slice(continuationStart),
+            nextBlocks: nextContentBlocks,
+          });
+        if (canReplacePriorContinuation && continuationStart != null) {
+          state.contentBlocks = [
+            ...state.contentBlocks.slice(0, continuationStart),
+            ...nextContentBlocks,
+          ];
+        } else {
+          state.postBoundaryContinuationStart = state.contentBlocks.length;
+          state.contentBlocks = [...state.contentBlocks, ...nextContentBlocks];
+        }
+        state.contentText = state.contentBlocks.join("\n");
+      } else if (!shouldKeepStreamedBoundaryText) {
         state.contentText = contentText;
         state.contentBlocks = nextContentBlocks;
+        state.postBoundaryContinuationStart = null;
       }
     }
     if (sawNonTextContentBlocks) {
