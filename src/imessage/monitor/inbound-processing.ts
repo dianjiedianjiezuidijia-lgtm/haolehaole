@@ -131,6 +131,21 @@ export function resolveIMessageInboundDecision(params: {
         defaultConfig: undefined,
       };
 
+  // If this is a real group message and its chat_id is blocked by the group allowlist,
+  // reject early before the DM/group routing split. Only applies to actual group messages
+  // (is_group=true) so DMs and messages with groupPolicy disabled are never caught here.
+  if (
+    Boolean(params.message.is_group) &&
+    groupIdCandidate &&
+    groupListPolicy.allowlistEnabled &&
+    !groupListPolicy.allowed
+  ) {
+    params.logVerbose?.(
+      `imessage: blocking message from chatId=${groupIdCandidate} — not in group allowlist (pre-isGroup enforcement)`,
+    );
+    return { kind: "drop", reason: "group id not in allowlist" };
+  }
+
   // If the owner explicitly configures a chat_id under imessage.groups, treat that thread as a
   // "group" for permission gating + session isolation, even when is_group=false.
   const treatAsGroupByConfig = Boolean(
