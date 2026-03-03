@@ -21,6 +21,7 @@ import {
 } from "./update-channels.js";
 import { compareSemverStrings } from "./update-check.js";
 import {
+  checkDirectoryOwnership,
   cleanupGlobalRenameDirs,
   detectGlobalInstallManagerForRoot,
   globalInstallArgs,
@@ -861,6 +862,28 @@ export async function runGatewayUpdate(opts: UpdateRunnerOptions = {}): Promise<
   const beforeVersion = await readPackageVersion(pkgRoot);
   const globalManager = await detectGlobalInstallManagerForRoot(runCommand, pkgRoot, timeoutMs);
   if (globalManager) {
+    const ownershipCheck = await checkDirectoryOwnership(pkgRoot);
+    if (!ownershipCheck.ok) {
+      const fileList = ownershipCheck.unwritableFiles.join("\n  ");
+      return {
+        status: "error",
+        mode: globalManager,
+        root: pkgRoot,
+        reason: "unwritable-files",
+        before: { version: beforeVersion },
+        steps: [
+          {
+            name: "write-access preflight",
+            command: `access check ${pkgRoot}`,
+            cwd: pkgRoot,
+            durationMs: 0,
+            exitCode: 1,
+            stderrTail: `Found files or directories not writable by the current user in ${pkgRoot}:\n  ${fileList}\n\nIf caused by ownership: sudo chown -R $(whoami) ${pkgRoot}\nIf caused by permissions: sudo chmod -R u+w ${pkgRoot}`,
+          },
+        ],
+        durationMs: Date.now() - startedAt,
+      };
+    }
     const packageName = (await readPackageName(pkgRoot)) ?? DEFAULT_PACKAGE_NAME;
     await cleanupGlobalRenameDirs({
       globalRoot: path.dirname(pkgRoot),
