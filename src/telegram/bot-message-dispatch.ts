@@ -691,13 +691,33 @@ export const dispatchTelegramMessage = async ({
 
   const hasFinalResponse = queuedFinal || sentFallback;
 
-  if (statusReactionController && !hasFinalResponse) {
-    void statusReactionController.setError().catch((err) => {
-      logVerbose(`telegram: status reaction error finalize failed: ${String(err)}`);
-    });
-  }
-
   if (!hasFinalResponse) {
+    // Silent turn (NO_REPLY): clear the status reaction or remove the ack
+    // reaction so the user doesn't see a dangling emoji on ignored messages (#32294).
+    // Do NOT call setError() here — NO_REPLY is a deliberate silent turn, not an error.
+    if (statusReactionController) {
+      void statusReactionController.clear().catch((err) => {
+        logVerbose(`telegram: status reaction silent-clear failed: ${String(err)}`);
+      });
+    } else {
+      removeAckReactionAfterReply({
+        removeAfterReply: removeAckAfterReply,
+        ackReactionPromise,
+        ackReactionValue: ackReactionPromise ? "ack" : null,
+        remove: () => reactionApi?.(chatId, msg.message_id ?? 0, []) ?? Promise.resolve(),
+        onError: (err) => {
+          if (!msg.message_id) {
+            return;
+          }
+          logAckFailure({
+            log: logVerbose,
+            channel: "telegram",
+            target: `${chatId}/${msg.message_id}`,
+            error: err,
+          });
+        },
+      });
+    }
     clearGroupHistory();
     return;
   }
