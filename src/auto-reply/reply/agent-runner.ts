@@ -49,6 +49,13 @@ import { createAudioAsVoiceBuffer, createBlockReplyPipeline } from "./block-repl
 import { resolveEffectiveBlockStreamingConfig } from "./block-streaming.js";
 import { createFollowupRunner } from "./followup-runner.js";
 import { resolveOriginMessageProvider, resolveOriginMessageTo } from "./origin-routing.js";
+import {
+  auditPostCompactionReads,
+  extractReadPaths,
+  formatAuditWarning,
+  pendingPostCompactionAudits,
+  readSessionMessages,
+} from "./post-compaction-audit.js";
 import { readPostCompactionContext } from "./post-compaction-context.js";
 import { resolveActiveRunQueueAction } from "./queue-policy.js";
 import { enqueueFollowupRun, type FollowupRun, type QueueSettings } from "./queue.js";
@@ -89,6 +96,8 @@ export async function runReplyAgent(params: {
   sessionCtx: TemplateContext;
   shouldInjectGroupIntro: boolean;
   typingMode: TypingMode;
+  /** Whether to run the post-compaction read audit (default: true). */
+  compactionAuditReads?: boolean;
 }): Promise<ReplyPayload | ReplyPayload[] | undefined> {
   const {
     commandBody,
@@ -115,6 +124,7 @@ export async function runReplyAgent(params: {
     sessionCtx,
     shouldInjectGroupIntro,
     typingMode,
+    compactionAuditReads = true,
   } = params;
 
   let activeSessionEntry = sessionEntry;
@@ -675,6 +685,8 @@ export async function runReplyAgent(params: {
           .catch(() => {
             // Silent failure — post-compaction context is best-effort
           });
+        // Mark this session as pending a post-compaction read audit on the next turn
+        pendingPostCompactionAudits.set(sessionKey, true);
       }
 
       if (verboseEnabled) {
@@ -688,6 +700,30 @@ export async function runReplyAgent(params: {
     if (responseUsageLine) {
       finalPayloads = appendUsageLine(finalPayloads, responseUsageLine);
     }
+
+    // Post-compaction read audit (Layer 3)
+    // Always clear the pending flag to avoid stale map entries; only run the
+    // actual audit when compaction.auditReads is enabled.
+    if (sessionKey && pendingPostCompactionAudits.get(sessionKey)) {
+      pendingPostCompactionAudits.delete(sessionKey);
+      if (compactionAuditReads) {
+        try {
+          const sessionFile = activeSessionEntry?.sessionFile;
+          if (sessionFile) {
+            const messages = readSessionMessages(sessionFile);
+            const readPaths = extractReadPaths(messages);
+            const workspaceDir = process.cwd();
+            const audit = auditPostCompactionReads(readPaths, workspaceDir);
+            if (!audit.passed) {
+              enqueueSystemEvent(formatAuditWarning(audit.missingPatterns), { sessionKey });
+            }
+          }
+        } catch {
+          // Silent failure — audit is best-effort
+        }
+      }
+    }
+
 
     return finalizeWithFollowup(
       finalPayloads.length === 1 ? finalPayloads[0] : finalPayloads,
