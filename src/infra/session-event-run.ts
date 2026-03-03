@@ -38,7 +38,6 @@ let runTimer: NodeJS.Timeout | null = null;
 let runTimerDueAt: number | null = null;
 let runTimerKind: WakeTimerKind | null = null;
 let running = false;
-let scheduled = false;
 
 function normalizePendingTarget(value?: string): string | undefined {
   const trimmed = typeof value === "string" ? value.trim() : "";
@@ -206,9 +205,7 @@ function schedulePendingSessionRuns(delayMs: number, kind: WakeTimerKind = "norm
     runTimer = null;
     runTimerDueAt = null;
     runTimerKind = null;
-    scheduled = false;
     if (running) {
-      scheduled = true;
       schedulePendingSessionRuns(delay, kind);
       return;
     }
@@ -248,7 +245,7 @@ function schedulePendingSessionRuns(delayMs: number, kind: WakeTimerKind = "norm
       logWarn(`session event run failed: ${String(err)}`);
     } finally {
       running = false;
-      if (pendingSessionRuns.size > 0 || scheduled) {
+      if (pendingSessionRuns.size > 0) {
         schedulePendingSessionRuns(DEFAULT_COALESCE_MS, "normal");
       }
     }
@@ -337,5 +334,4 @@ export function resetSessionEventRunStateForTests() {
   runTimerKind = null;
   pendingSessionRuns.clear();
   running = false;
-  scheduled = false;
 }

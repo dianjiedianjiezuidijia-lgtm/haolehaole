@@ -264,6 +264,7 @@ export async function executeNodeHostCommand(
             sessionKey: params.notifySessionKey,
             contextKey,
             agentId: params.agentId,
+            wakeOnExit: params.wakeOnExit === true,
           },
         );
         return;
@@ -301,6 +302,7 @@ export async function executeNodeHostCommand(
             sessionKey: params.notifySessionKey,
             contextKey,
             agentId: params.agentId,
+            wakeOnExit: params.wakeOnExit === true,
           },
         );
         return;
@@ -335,6 +337,7 @@ export async function executeNodeHostCommand(
             sessionKey: params.notifySessionKey,
             contextKey,
             agentId: params.agentId,
+            wakeOnExit: params.wakeOnExit === true,
           },
         );
       } finally {
